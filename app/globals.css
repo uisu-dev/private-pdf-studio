@@ -847,6 +847,23 @@ h1 {
   max-height: 96px;
 }
 
+.stamp-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.stamp-grid .variant-preview {
+  height: 148px;
+  background: #fff;
+}
+
+.stamp-grid .variant-preview img {
+  max-height: 136px;
+}
+
+.stamp-grid .variant-card > span:last-child {
+  text-align: center;
+}
+
 .variant-card > span:last-child {
   color: var(--muted);
   font-size: 0.8rem;
@@ -1046,6 +1063,27 @@ h1 {
 @media (max-width: 580px) {
   .variant-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stamp-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .stamp-grid .variant-preview {
+    height: 108px;
+  }
+
+  .stamp-grid .variant-preview img {
+    max-height: 96px;
+  }
+
+  .stamp-grid .variant-card {
+    padding: 6px;
+    gap: 4px;
+  }
+
+  .stamp-grid .variant-card > span:last-child {
+    font-size: 0.68rem;
   }
 
   .sign-stage-head {

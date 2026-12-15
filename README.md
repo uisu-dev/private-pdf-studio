@@ -43,4 +43,4 @@ https://uisu-dev.github.io/private-pdf-studio/
 - 한글 손글씨 서명과 도장을 만들어 페이지에 올린 뒤 `<원본>_서명.pdf`로 저장
 - 결과 PDF를 로컬로 다운로드
 
-서명·도장 글꼴은 `fonts/`에 포함한 SIL Open Font License 한글 서브셋입니다. 라이선스 원문은 `fonts/licenses/`에 있습니다.
+서명·도장 글꼴은 `fonts/`에 포함한 SIL Open Font License 한글 서브셋입니다. 도장 고딕과 전서 칸은 Noto Sans KR, 굵은 칸은 블랙한산스, 손글씨 칸은 개구입니다. 전서 칸은 가는 Noto Sans KR을 인면에 맞게 늘린 것입니다. 라이선스 원문은 `fonts/licenses/`에 있습니다.

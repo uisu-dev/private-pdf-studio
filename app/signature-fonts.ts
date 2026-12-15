@@ -64,41 +64,17 @@ const singleDay = localFont({
   preload: false,
   adjustFontFallback: false
 });
-const nanumMyeongjo = localFont({
-  src: "../fonts/NanumMyeongjo-Regular.woff2",
-  weight: "400",
+const notoSansMedium = localFont({
+  src: "../fonts/NotoSansKR-Medium.woff2",
+  weight: "500",
   style: "normal",
   display: "swap",
   preload: false,
   adjustFontFallback: false
 });
-const nanumMyeongjoBold = localFont({
-  src: "../fonts/NanumMyeongjo-Bold.woff2",
-  weight: "700",
-  style: "normal",
-  display: "swap",
-  preload: false,
-  adjustFontFallback: false
-});
-const songMyung = localFont({
-  src: "../fonts/SongMyung-Regular.woff2",
-  weight: "400",
-  style: "normal",
-  display: "swap",
-  preload: false,
-  adjustFontFallback: false
-});
-const gowunBatangBold = localFont({
-  src: "../fonts/GowunBatang-Bold.woff2",
-  weight: "700",
-  style: "normal",
-  display: "swap",
-  preload: false,
-  adjustFontFallback: false
-});
-const doHyeon = localFont({
-  src: "../fonts/DoHyeon-Regular.woff2",
-  weight: "400",
+const notoSansExtraLight = localFont({
+  src: "../fonts/NotoSansKR-ExtraLight.woff2",
+  weight: "200",
   style: "normal",
   display: "swap",
   preload: false,
@@ -125,31 +101,37 @@ export const signatureFontFaces = {
 } as const;
 
 export const stampFontFaces = {
-  myeongjo: nanumMyeongjo,
-  myeongjoBold: nanumMyeongjoBold,
-  song: songMyung,
-  batang: gowunBatangBold,
-  brush: nanumBrush,
-  dohyeon: doHyeon,
-  black: blackHanSans
+  gothic: notoSansMedium,
+  heavy: blackHanSans,
+  script: gaegu,
+  seal: notoSansExtraLight
 } as const;
 
-export const signatureFallback = nanumPen;
-export const stampFallback = nanumMyeongjo;
+export const stampFontWeights = {
+  gothic: 500,
+  heavy: 400,
+  script: 400,
+  seal: 200
+} as const;
 
-export const loadedFontFaces = [
-  nanumPen,
-  nanumBrush,
-  gaegu,
-  hiMelody,
-  yeonSung,
-  gamjaFlower,
-  eastSeaDokdo,
-  singleDay,
-  nanumMyeongjo,
-  nanumMyeongjoBold,
-  songMyung,
-  gowunBatangBold,
-  doHyeon,
-  blackHanSans
-];
+export function stampFallbackFamily(font: keyof typeof stampFontFaces) {
+  if (font === "script") return nanumPen.style.fontFamily;
+  if (font === "gothic") return blackHanSans.style.fontFamily;
+  return notoSansMedium.style.fontFamily;
+}
+
+export const signatureFallback = nanumPen;
+
+export const fontsToLoad = [
+  { font: nanumPen, weight: 400 },
+  { font: nanumBrush, weight: 400 },
+  { font: gaegu, weight: 400 },
+  { font: hiMelody, weight: 400 },
+  { font: yeonSung, weight: 400 },
+  { font: gamjaFlower, weight: 400 },
+  { font: eastSeaDokdo, weight: 400 },
+  { font: singleDay, weight: 400 },
+  { font: notoSansMedium, weight: 500 },
+  { font: notoSansExtraLight, weight: 200 },
+  { font: blackHanSans, weight: 400 }
+] as const;
