@@ -7,8 +7,8 @@ export type Raster = {
   height: number;
 };
 
-export type StampShape = "circle" | "square" | "ellipse" | "round-rect";
-export type StampRelief = "yang" | "yin";
+export type StampShape = "circle" | "square" | "ellipse";
+export type StampFit = "standard" | "seal";
 
 export function dataUrlToBytes(dataUrl: string) {
   const comma = dataUrl.indexOf(",");
@@ -39,8 +39,8 @@ function quoteFamily(family: string) {
     .join(", ");
 }
 
-function fontCss(size: number, family: string, fallback: string) {
-  return `400 ${size}px ${quoteFamily(family)}, ${quoteFamily(fallback)}`;
+function fontCss(size: number, family: string, fallback: string, weight = 400) {
+  return `${weight} ${size}px ${quoteFamily(family)}, ${quoteFamily(fallback)}`;
 }
 
 function requireContext(canvas: HTMLCanvasElement, willRead: boolean) {
@@ -158,47 +158,11 @@ export function renderSignature(options: {
   return canvasToRaster(trimmed);
 }
 
-function traceRoundRect(
-  context: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  radius: number
-) {
-  const r = Math.max(0, Math.min(radius, width / 2, height / 2));
-  context.beginPath();
-  if (typeof context.roundRect === "function") {
-    context.roundRect(x, y, width, height, r);
-    return;
-  }
-  context.moveTo(x + r, y);
-  context.arcTo(x + width, y, x + width, y + height, r);
-  context.arcTo(x + width, y + height, x, y + height, r);
-  context.arcTo(x, y + height, x, y, r);
-  context.arcTo(x, y, x + width, y, r);
-  context.closePath();
-}
-
-function traceStamp(
-  context: CanvasRenderingContext2D,
-  shape: StampShape,
-  cx: number,
-  cy: number,
-  rx: number,
-  ry: number,
-  radius: number
-) {
-  context.beginPath();
-  if (shape === "circle" || shape === "ellipse") {
-    context.ellipse(cx, cy, Math.max(1, rx), Math.max(1, ry), 0, 0, Math.PI * 2);
-    return;
-  }
-  if (shape === "square") {
-    context.rect(cx - rx, cy - ry, rx * 2, ry * 2);
-    return;
-  }
-  traceRoundRect(context, cx - rx, cy - ry, rx * 2, ry * 2, radius);
+function chordWidth(rx: number, ry: number, centerY: number, y: number) {
+  const t = (y - centerY) / ry;
+  const inside = 1 - t * t;
+  if (inside <= 0) return 0;
+  return 2 * rx * Math.sqrt(inside);
 }
 
 function hash01(x: number, y: number) {
@@ -236,15 +200,52 @@ function applyInkTexture(context: CanvasRenderingContext2D, amount: number) {
   context.putImageData(image, 0, 0);
 }
 
+function drawFittedGlyph(
+  context: CanvasRenderingContext2D,
+  char: string,
+  cx: number,
+  cy: number,
+  boxW: number,
+  boxH: number,
+  family: string,
+  fallback: string,
+  weight: number
+) {
+  const ref = 400;
+  context.font = fontCss(ref, family, fallback, weight);
+  const metrics = context.measureText(char);
+  let left = metrics.actualBoundingBoxLeft;
+  let right = metrics.actualBoundingBoxRight;
+  let ascent = metrics.actualBoundingBoxAscent;
+  let descent = metrics.actualBoundingBoxDescent;
+  if (!(left + right > ref * 0.15 && ascent + descent > ref * 0.15)) {
+    left = right = ref * 0.46;
+    ascent = ref * 0.74;
+    descent = ref * 0.1;
+  }
+  const glyphW = Math.max(1, left + right);
+  const glyphH = Math.max(1, ascent + descent);
+  const scaleX = boxW / glyphW;
+  const scaleY = boxH / glyphH;
+  context.save();
+  context.translate(cx, cy);
+  context.scale(scaleX, scaleY);
+  context.font = fontCss(ref, family, fallback, weight);
+  context.textAlign = "left";
+  context.textBaseline = "alphabetic";
+  context.fillText(char, (left - right) / 2, (ascent - descent) / 2);
+  context.restore();
+}
+
 export function renderStamp(options: {
   text: string;
   fontFamily: string;
   fallbackFamily: string;
+  fontWeight?: number;
   color: string;
   shape: StampShape;
   layout: SealLayout;
-  relief: StampRelief;
-  doubleBorder: boolean;
+  fit: StampFit;
   texture: boolean;
   appendIn: boolean;
   aspect: number;
@@ -252,76 +253,97 @@ export function renderStamp(options: {
   const text = options.text.normalize("NFC").trim();
   if (!text) throw new Error("이름을 입력해주세요.");
 
-  const longEdge = 760;
+  const longEdge = 1440;
   const aspect = options.aspect > 0 ? options.aspect : 1;
   const width = aspect >= 1 ? longEdge : Math.max(1, Math.round(longEdge * aspect));
   const height = aspect >= 1 ? Math.max(1, Math.round(longEdge / aspect)) : longEdge;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  const context = requireContext(canvas, true);
+  const context = requireContext(canvas, options.texture);
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
 
-  const stroke = Math.min(width, height) * (options.doubleBorder ? 0.04 : 0.05);
-  const margin = stroke + 12;
+  const longSide = Math.max(width, height);
+  const stroke = Math.max(12, longSide * 0.046);
+  const pad = longSide * 0.04;
+  const gap = stroke * (options.fit === "seal" ? 0.3 : 0.42);
+  const tightness = options.fit === "seal" ? 0.99 : 0.97;
   const cx = width / 2;
   const cy = height / 2;
-  const outerRx = width / 2 - margin;
-  const outerRy = height / 2 - margin;
-  const gap = stroke * 1.2;
-  const innerRx = outerRx - stroke - gap;
-  const innerRy = outerRy - stroke - gap;
-  const corner = Math.min(width, height) * 0.14;
+  const rx = width / 2 - pad;
+  const ry = height / 2 - pad;
+  const weight = options.fontWeight ?? 400;
 
-  if (options.relief === "yin") {
-    context.fillStyle = options.color;
-    traceStamp(context, options.shape, cx, cy, outerRx, outerRy, corner);
-    context.fill();
-    if (options.doubleBorder) {
-      context.strokeStyle = "#ffffff";
-      context.lineWidth = stroke * 0.72;
-      traceStamp(context, options.shape, cx, cy, innerRx, innerRy, corner * 0.8);
-      context.stroke();
-    }
-  } else {
-    context.strokeStyle = options.color;
-    context.lineWidth = stroke;
-    traceStamp(context, options.shape, cx, cy, outerRx - stroke / 2, outerRy - stroke / 2, corner);
-    context.stroke();
-    if (options.doubleBorder) {
-      context.lineWidth = stroke * 0.7;
-      traceStamp(context, options.shape, cx, cy, innerRx, innerRy, corner * 0.8);
-      context.stroke();
-    }
-  }
-
-  let contentRx = (options.doubleBorder ? innerRx : outerRx) - stroke;
-  let contentRy = (options.doubleBorder ? innerRy : outerRy) - stroke;
-  if (options.shape === "circle" || options.shape === "ellipse") {
-    contentRx *= 0.7;
-    contentRy *= 0.7;
-  }
-
-  const box = {
-    x: cx - contentRx,
-    y: cy - contentRy,
-    w: contentRx * 2,
-    h: contentRy * 2
+  const frameLeft = cx - rx;
+  const frameTop = cy - ry;
+  const frameW = rx * 2;
+  const frameH = ry * 2;
+  const inset = stroke + gap;
+  let box = {
+    x: frameLeft + inset,
+    y: frameTop + inset,
+    w: frameW - inset * 2,
+    h: frameH - inset * 2
   };
-  const glyphs = layoutSealGlyphs(text, options.layout, options.appendIn);
-  context.fillStyle = options.relief === "yin" ? "#ffffff" : options.color;
-  context.textAlign = "center";
-  context.textBaseline = "middle";
+  let innerRx = 0;
+  let innerRy = 0;
+  if (options.shape === "circle") {
+    const inner = Math.min(rx, ry) - inset;
+    const half = inner * 0.702;
+    box = { x: cx - half, y: cy - half, w: half * 2, h: half * 2 };
+  } else if (options.shape === "ellipse") {
+    innerRx = rx - inset;
+    innerRy = ry - inset;
+    box = { x: cx - innerRx, y: cy - innerRy, w: innerRx * 2, h: innerRy * 2 };
+  }
+
+  const glyphs = layoutSealGlyphs(text, options.layout, options.layout === "grid" && options.appendIn);
+  context.save();
+  context.beginPath();
+  if (options.shape === "square") {
+    context.rect(frameLeft + stroke, frameTop + stroke, frameW - stroke * 2, frameH - stroke * 2);
+  } else {
+    context.ellipse(cx, cy, Math.max(1, rx - stroke), Math.max(1, ry - stroke), 0, 0, Math.PI * 2);
+  }
+  context.clip();
+  context.fillStyle = options.color;
 
   for (const glyph of glyphs) {
-    const cellWidth = Math.max(8, box.w * glyph.slotW * 0.88);
-    const cellHeight = Math.max(8, box.h * glyph.slotH * 0.88);
-    let fontSize = Math.min(cellWidth, cellHeight);
-    context.font = fontCss(fontSize, options.fontFamily, options.fallbackFamily);
-    const glyphWidth = context.measureText(glyph.char).width;
-    if (glyphWidth > cellWidth && glyphWidth > 0) fontSize *= cellWidth / glyphWidth;
-    context.font = fontCss(fontSize, options.fontFamily, options.fallbackFamily);
-    context.fillText(glyph.char, box.x + glyph.x * box.w, box.y + glyph.y * box.h);
+    const slotW = Math.max(8, box.w * glyph.slotW);
+    const slotH = Math.max(8, box.h * glyph.slotH);
+    const glyphCx = box.x + glyph.x * box.w;
+    const glyphCy = box.y + glyph.y * box.h;
+    let drawW = slotW * tightness;
+    const drawH = slotH * tightness;
+    if (options.shape === "ellipse" && innerRx > 0 && innerRy > 0) {
+      drawW = Math.min(drawW, chordWidth(innerRx, innerRy, cy, glyphCy) * tightness);
+    }
+    drawFittedGlyph(
+      context,
+      glyph.char,
+      glyphCx,
+      glyphCy,
+      Math.max(8, drawW),
+      Math.max(8, drawH),
+      options.fontFamily,
+      options.fallbackFamily,
+      weight
+    );
   }
+  context.restore();
+
+  context.strokeStyle = options.color;
+  context.lineWidth = stroke;
+  context.lineJoin = "miter";
+  context.miterLimit = 2;
+  context.beginPath();
+  if (options.shape === "square") {
+    context.rect(frameLeft + stroke / 2, frameTop + stroke / 2, frameW - stroke, frameH - stroke);
+  } else {
+    context.ellipse(cx, cy, Math.max(1, rx - stroke / 2), Math.max(1, ry - stroke / 2), 0, 0, Math.PI * 2);
+  }
+  context.stroke();
 
   if (options.texture) applyInkTexture(context, 0.42);
   return canvasToRaster(canvas);

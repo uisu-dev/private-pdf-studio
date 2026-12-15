@@ -9,7 +9,6 @@ import {
   signatureColors,
   signatureStyles,
   stampColors,
-  stampFontChoices,
   stampPresets
 } from "@/lib/mark-styles";
 import { rasterFromCanvas, renderSignature, renderStamp, type Raster } from "@/lib/render-marks";
@@ -20,11 +19,12 @@ import {
 } from "@/lib/signature-geometry";
 import { markPngFilename, signedPdfFilename } from "@/lib/sign-names";
 import {
-  loadedFontFaces,
+  fontsToLoad,
   signatureFallback,
   signatureFontFaces,
-  stampFallback,
-  stampFontFaces
+  stampFallbackFamily,
+  stampFontFaces,
+  stampFontWeights
 } from "./signature-fonts";
 
 type Mode = "signature" | "stamp";
@@ -95,7 +95,7 @@ function saveBytes(bytes: Uint8Array, filename: string, mime: string) {
 }
 
 function defaultWidth(kind: Asset["kind"], aspect: number) {
-  if (kind === "stamp") return aspect > 1.25 ? 0.32 : 0.2;
+  if (kind === "stamp") return aspect < 0.85 ? 0.16 : 0.2;
   return 0.36;
 }
 
@@ -138,7 +138,6 @@ export default function SignatureTool() {
   const [signatureSource, setSignatureSource] = useState<SignatureSource>("style");
   const [signatureColor, setSignatureColor] = useState<(typeof signatureColors)[number]["id"]>("black");
   const [stampColor, setStampColor] = useState<(typeof stampColors)[number]["id"]>("cinnabar");
-  const [stampFont, setStampFont] = useState<(typeof stampFontChoices)[number]["id"]>("myeongjoBold");
   const [appendIn, setAppendIn] = useState(true);
   const [texture, setTexture] = useState(false);
   const [fontsReady, setFontsReady] = useState(false);
@@ -170,7 +169,8 @@ export default function SignatureTool() {
   assetsRef.current = assets;
 
   const color = signatureColors.find((item) => item.id === signatureColor)?.value ?? "#191f28";
-  const graphemes = Array.from(name.normalize("NFC").replace(/\s+/g, ""));
+  const displayedName = name.trim() || sampleName;
+  const graphemes = Array.from(displayedName.normalize("NFC").replace(/\s+/g, ""));
   const page = pages[pageIndex] ?? null;
   const pageMarks = marks.filter((mark) => mark.pageIndex === pageIndex);
   const selectedMark = marks.find((mark) => mark.id === selectedMarkId) ?? null;
@@ -181,7 +181,9 @@ export default function SignatureTool() {
     void (async () => {
       try {
         await Promise.all(
-          loadedFontFaces.map((face) => document.fonts.load(`64px ${face.style.fontFamily}`, sample))
+          fontsToLoad.map((face) =>
+            document.fonts.load(`${face.weight} 64px ${face.font.style.fontFamily}`, sample)
+          )
         );
         await document.fonts.ready;
       } catch {
@@ -230,20 +232,20 @@ export default function SignatureTool() {
     const timer = window.setTimeout(() => {
       try {
         const text = name.trim() || sampleName;
-        const ink = stampColors.find((item) => item.id === stampColor)?.value ?? "#d0212b";
-        const face = stampFontFaces[stampFont];
+        const ink = stampColors.find((item) => item.id === stampColor)?.value ?? "#ff0000";
         const next = stampPresets.map((preset) => {
+          const face = stampFontFaces[preset.font];
           const raster = renderStamp({
             text,
             fontFamily: face.style.fontFamily,
-            fallbackFamily: stampFallback.style.fontFamily,
+            fallbackFamily: stampFallbackFamily(preset.font),
+            fontWeight: stampFontWeights[preset.font],
             color: ink,
             shape: preset.shape,
             layout: preset.layout,
-            relief: preset.relief,
-            doubleBorder: preset.doubleBorder,
+            fit: preset.fit,
             texture,
-            appendIn: appendIn && graphemes.length === 3,
+            appendIn,
             aspect: preset.aspect
           });
           return { ...raster, id: preset.id, label: preset.label, kind: "stamp" as const };
@@ -257,7 +259,7 @@ export default function SignatureTool() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [appendIn, fontsReady, graphemes.length, name, stampColor, stampFont, texture]);
+  }, [appendIn, fontsReady, name, stampColor, texture]);
 
   useEffect(() => {
     if (selection === null && signatureVariants[0]) {
@@ -489,8 +491,8 @@ export default function SignatureTool() {
   return (
     <div className="panel-body sign-tool">
       <div className="font-preload" aria-hidden="true">
-        {loadedFontFaces.map((face) => (
-          <span className={face.className} key={face.className}>
+        {fontsToLoad.map((face) => (
+          <span className={face.font.className} key={face.font.className}>
             가나다홍길동인
           </span>
         ))}
@@ -665,25 +667,14 @@ export default function SignatureTool() {
             />
             세 글자 이름 뒤에 ‘인’ 붙이기
           </label>
-          <p className="field-hint">세 글자일 때 네 칸으로 맞춥니다. 글자는 오른쪽 줄부터 위에서 아래로 읽습니다.</p>
+          <p className="field-hint">
+            원형과 사각형은 세 글자일 때 ‘인’을 붙여 위에는 이름 앞 두 글자, 아래에는 나머지와 ‘인’을 둡니다. 네 글자 이름은
+            ‘인’ 없이 네 칸을 채우고, 세로 타원은 항상 이름만 위에서 아래로 씁니다.
+          </p>
           <label className="check-row">
             <input type="checkbox" checked={texture} onChange={(event) => setTexture(event.target.checked)} />
             잉크 질감
           </label>
-          <div className="chip-row" role="radiogroup" aria-label="도장 글꼴">
-            {stampFontChoices.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="radio"
-                aria-checked={stampFont === item.id}
-                className={`chip ${stampFont === item.id ? "active" : ""}`}
-                onClick={() => setStampFont(item.id)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
           <div className="chip-row" role="radiogroup" aria-label="도장 색">
             {stampColors.map((item) => (
               <button
@@ -708,7 +699,7 @@ export default function SignatureTool() {
             {usingSample ? "이름을 입력하기 전에는 예시 ‘홍길동’으로 보여 줍니다." : "스타일을 고른 뒤 아래 페이지를 누르세요."}
             {fontsReady ? "" : " 글꼴을 불러오는 중입니다."}
           </p>
-          <div className="variant-grid">
+          <div className={`variant-grid ${mode === "stamp" ? "stamp-grid" : ""}`}>
             {activeVariants.map((variant) => {
               const selected = selection?.kind === variant.kind && selection.id === variant.id;
               return (
@@ -717,9 +708,10 @@ export default function SignatureTool() {
                   type="button"
                   className={`variant-card ${selected ? "selected" : ""}`}
                   aria-pressed={selected}
+                  aria-label={variant.label}
                   onClick={() => setSelection({ kind: variant.kind, id: variant.id })}
                 >
-                  <span className="variant-preview checker">
+                  <span className={`variant-preview ${variant.kind === "stamp" ? "stamp-preview" : "checker"}`}>
                     <img src={variant.dataUrl} alt="" />
                   </span>
                   <span>{variant.label}</span>
@@ -731,8 +723,9 @@ export default function SignatureTool() {
       ) : null}
 
       <p className="font-credit">
-        손글씨 나눔 펜·붓, 개구, 하이멜로디, 연성, 감자꽃, 동해독도, 싱글데이와 도장용 나눔명조, 송명조, 고운바탕, 도현,
-        블랙한산스를 한글 서브셋으로 실어 둡니다. 모두 SIL Open Font License입니다.
+        서명 글꼴은 나눔 펜·붓, 개구, 하이멜로디, 연성, 감자꽃, 동해독도, 싱글데이입니다. 도장은 Noto Sans KR(고딕·전서),
+        블랙한산스(굵게), 개구(손글씨)를 씁니다. 전서 칸은 재배포 가능한 전서체가 없어 가는 Noto Sans KR을 인면에 맞게 늘려
+        그립니다. 모두 SIL Open Font License입니다.
       </p>
 
       {busy ? (
